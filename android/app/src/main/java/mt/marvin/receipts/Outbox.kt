@@ -94,6 +94,13 @@ object Outbox {
                 try {
                     uploadBatch(url, batch)
                 } catch (e: Uploader.SetupError) {
+                    // Google sometimes answers "not found" for a while. Only give up on the link after
+                    // several failed tries in a row; until then keep the receipts and retry later.
+                    val p = prefs(c)
+                    val strikes = p.getInt("linkStrikes", 0) + 1
+                    p.edit().putInt("linkStrikes", strikes).putString("lastError", e.message ?: "").apply()
+                    batch.info.setProperty("lastTry", (e.message ?: "").take(120)); batch.save()
+                    if (strikes < 5) { ReceiptWidget.refresh(c); return Result.RETRY }
                     markAll(c, "setup")
                     Ui.toast(c, "Receipts not uploaded: " + e.message)
                     return Result.NEEDS_SETUP
@@ -103,6 +110,7 @@ object Outbox {
                     ReceiptWidget.refresh(c)
                     return Result.RETRY
                 }
+                prefs(c).edit().putInt("linkStrikes", 0).remove("lastError").apply()
                 log(c, batch)
                 batch.dir.deleteRecursively()
                 sent++

@@ -23,6 +23,8 @@ import kotlin.concurrent.thread
 class SettingsActivity : Activity() {
     private lateinit var status: LinearLayout
     private lateinit var driveStatus: TextView
+    private lateinit var connectBtn: TextView
+    private lateinit var pasteBtn: TextView
     private lateinit var setupMsg: TextView
     private lateinit var updateBtn: TextView
     private var newer: Long? = null
@@ -55,8 +57,10 @@ class SettingsActivity : Activity() {
         g.addView(Ui.text(c, "Receipts upload to the Receipts folder in your Drive through a small script in your own Google account.", 14f, R.color.muted)
             .apply { setPadding(0, dp(4), 0, 0) })
         val btns = Ui.row(c)
-        btns.addView(Ui.button(c, "Connect Google Drive", primary = true) { scanCode() }, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
-        btns.addView(Ui.button(c, "Paste link") { pasteLink() }, Ui.lp(0, WRAP_CONTENT, 0.7f))
+        connectBtn = Ui.button(c, "Connect Google Drive", primary = true) { scanCode() }
+        pasteBtn = Ui.button(c, "Paste link") { pasteLink() }
+        btns.addView(connectBtn, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
+        btns.addView(pasteBtn, Ui.lp(0, WRAP_CONTENT, 0.7f))
         g.addView(btns, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
         setupMsg = Ui.text(c, "", 14f, R.color.muted).apply { setPadding(0, dp(10), 0, 0); visibility = View.GONE }
         g.addView(setupMsg)
@@ -96,14 +100,18 @@ class SettingsActivity : Activity() {
             val held = waiting.any { it.error == "setup" }
             status.addView(Ui.text(c, "${waiting.size} batch${if (waiting.size == 1) "" else "es"} waiting to send", 15f, bold = true))
             status.addView(Ui.text(c,
-                if (held) "Held until Google Drive is connected below."
+                if (held && Outbox.prefs(c).getString("driveUrl", "").isNullOrBlank()) "Held until Google Drive is connected below."
+                else if (held) "Google Drive refused the last try: ${Outbox.prefs(c).getString("lastError", "")}. Tap Send now to try again."
                 else "They go automatically as soon as you have internet.", 14f, R.color.muted))
             for (b in waiting) {
                 val why = b.info.getProperty("lastTry")?.let { "  ·  last try: $it" } ?: ""
                 status.addView(Ui.text(c, "${fmt.format(Date(b.created))}  ·  ${b.tag}  ·  ${b.count} photo(s)$why", 13f, R.color.muted)
                     .apply { setPadding(0, dp(6), 0, 0) })
             }
-            status.addView(Ui.button(c, "Send now") { Outbox.clearErrors(c); Outbox.kick(c); Ui.toast(c, "Trying now…") },
+            status.addView(Ui.button(c, "Send now") {
+                Outbox.prefs(c).edit().putInt("linkStrikes", 0).apply()
+                Outbox.clearErrors(c); Outbox.kick(c); Ui.toast(c, "Trying now…")
+            },
                 Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         }
         val sent = Outbox.history(c).take(8)
@@ -120,7 +128,14 @@ class SettingsActivity : Activity() {
 
     private fun renderDrive() {
         val url = Outbox.prefs(this).getString("driveUrl", "")!!
-        driveStatus.text = if (url.isBlank()) "Not connected yet" else "Connected"
+        val ok = url.isNotBlank()
+        driveStatus.text = if (ok) "✓  Connected to Google Drive" else "Not connected yet"
+        driveStatus.setTextColor(Ui.color(this, if (ok) R.color.accent else R.color.fg))
+        // Once connected, the buttons are only for re-pairing, so they shouldn't look like a to-do.
+        connectBtn.text = if (ok) "Scan code again" else "Connect Google Drive"
+        connectBtn.setTextColor(Ui.color(this, if (ok) R.color.fg else R.color.on_accent))
+        connectBtn.background = Ui.round(this, if (ok) R.color.bg else R.color.accent, 28)
+        pasteBtn.background = Ui.round(this, R.color.bg, 28)
     }
 
     /** Scans the code shown on the script's setup page. */
@@ -148,7 +163,7 @@ class SettingsActivity : Activity() {
         thread {
             val msg = try {
                 Uploader.post(url, JSONObject().put("ping", true))
-                Outbox.prefs(this).edit().putString("driveUrl", url).apply()
+                Outbox.prefs(this).edit().putString("driveUrl", url).putInt("linkStrikes", 0).apply()
                 Outbox.clearErrors(this); Outbox.kick(this)
                 "Connected. Receipts will upload to Drive."
             } catch (x: Exception) {

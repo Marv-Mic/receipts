@@ -36,7 +36,8 @@ object Uploader {
             if (code != 200) throw IOException("Google answered $code")
             val text = con.inputStream.bufferedReader().use { it.readText() }
             val o = try { JSONObject(text) } catch (_: Exception) {
-                throw SetupError("The Drive script isn't open to the app. Redeploy it with access \"Anyone\".")
+                // Usually a passing Google hiccup (an error page instead of the answer): just retry later.
+                throw IOException("Google sent an unexpected answer")
             }
             if (!o.optBoolean("ok")) throw IOException(o.optString("error", "Drive script error"))
             return o

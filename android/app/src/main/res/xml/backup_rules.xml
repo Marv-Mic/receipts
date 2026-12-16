@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Back up only the settings (the Drive link), so a reinstall or new phone stays connected. Never the photo queue. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="receipts.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="receipts.xml" />
+    </device-transfer>
+</data-extraction-rules>
